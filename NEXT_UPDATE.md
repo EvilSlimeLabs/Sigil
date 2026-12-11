@@ -71,7 +71,10 @@ should happen, and what would mean the assumption behind it is wrong.
   (outposts may ally) and chat notifications (the eight per-event toggles). In
   Nametag Display, turning the clan role off should hide role position, role
   brackets and role bracket colour; setting any brackets to None should hide
-  their colour. Same for the Admin title and staff role forms.
+  their colour. Same for the Admin title, staff role and Peaceful Role forms.
+- [ ] **Peaceful brackets stick.** Give the Peaceful marker brackets and a
+  bracket colour, save, then reopen and save again without touching them. The
+  brackets should still show on a Peaceful player's nametag and in chat.
 - [ ] **A hidden value survives.** Switch wars off, save, reopen and switch wars
   on: the war cap should be what it was.
 - [ ] **Text fields.** The example under each field ("e.g. Wolves") should read

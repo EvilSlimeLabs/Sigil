@@ -472,20 +472,23 @@ function peacefulSettingsForm(player) {
     const { peaceful: peace } = config.display;
     const symbols = symbolChoicesFor(peace.symbol);
 
-    const response = await modal(TEXT.menu.peacefulRole)
-      .dropdown('symbol', TEXT.menu.symbol, symbolOptions(symbols), {
-        defaultValueIndex: symbolIndex(symbols, peace.symbol),
-      })
-      .textField('name', TEXT.menu.name, 'Peaceful', { defaultValue: peace.name })
-      .dropdown('color', TEXT.menu.colour, colorOptions(), {
-        defaultValueIndex: colorIndex(peace.color),
-      })
-      .dropdown(
-        'showAs',
-        TEXT.menu.showAs,
-        SHOW_AS_OPTIONS.map((option) => option.label),
-        { defaultValueIndex: showAsIndex(peace.showAs) },
-      )
+    const response = await withBracketControls(
+      modal(TEXT.menu.peacefulRole)
+        .dropdown('symbol', TEXT.menu.symbol, symbolOptions(symbols), {
+          defaultValueIndex: symbolIndex(symbols, peace.symbol),
+        })
+        .textField('name', TEXT.menu.name, 'Peaceful', { defaultValue: peace.name })
+        .dropdown('color', TEXT.menu.colour, colorOptions(), {
+          defaultValueIndex: colorIndex(peace.color),
+        })
+        .dropdown(
+          'showAs',
+          TEXT.menu.showAs,
+          SHOW_AS_OPTIONS.map((option) => option.label),
+          { defaultValueIndex: showAsIndex(peace.showAs) },
+        ),
+      peace,
+    )
       .dropdown(
         'visibility',
         TEXT.menu.visibleIn,

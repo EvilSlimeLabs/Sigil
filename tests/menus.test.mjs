@@ -320,6 +320,21 @@ check('the war cap hides when wars are switched off', !shownLabels.some((l) => l
 check('and the war switch itself stays', shownLabels.some((l) => l.includes('war system')));
 check('closing without saving keeps the saved values', settings.get().warsEnabled !== false);
 
+// The Peaceful marker carries brackets like any title, and saving its form
+// without touching them keeps them.
+settings.update({ display: { peaceful: { brackets: 'square', bracketColor: '§6' } } });
+await open(() => {
+  ui2.__answers('Peaceful Role', {});
+  ui.displaySettingsMenu(admin);
+});
+const peacefulForm = screen(ui2.__shown(), 'Peaceful Role');
+check(
+  'the Peaceful form offers bracket controls',
+  (peacefulForm?.inputs ?? []).some((i) => i.label.includes('rackets')),
+);
+checkEqual('saving it untouched keeps its brackets', settings.get().display.peaceful.brackets, 'square');
+checkEqual('and their colour', settings.get().display.peaceful.bracketColor, '§6');
+
 // Non-admins cannot open it at all.
 const modSettings = await open(() => ui.settingsMenu(mod));
 checkEqual('a Mod is shown no settings form', modSettings.length, 0);
