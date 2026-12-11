@@ -63,11 +63,13 @@ The user's rule: *if it can be done with stable APIs, it must be; otherwise use 
 
 ### Chosen beta surface
 
-**Module version: `@minecraft/server` `2.10.0-beta`**, i.e. the npm build `2.10.0-beta.1.26.44-stable`.
+**Module version: `@minecraft/server` `2.13.0-beta`**, i.e. the npm build `2.13.0-beta.1.26.70-stable`, for Minecraft 26.70.
+
+A beta module version exists only in the game release it shipped with: the next release replaces it with the next beta version and promotes the previous one to stable. A pack pinned to a beta version therefore targets one Minecraft release, and moving to a new release means re-pinning to that release's beta and raising `min_engine_version` to match. Stable `@minecraft/server` was still without any chat API at 2.12.0 (26.70).
 
 Rationale for that build specifically: Mojang publishes two beta lines — one tracking the **preview** client (`...-preview.NN`) and one tracking the **released** client (`...-stable`). The `-stable` line is the conservative choice, because it is the beta channel validated against the shipping game. The current preview-line beta (`2.11.0-beta....-preview.27`) is explicitly rejected as less stable.
 
-`@minecraft/server-ui` stays on **stable `2.1.0`**. No beta UI surface is used.
+`@minecraft/server-ui` stays on a **stable** version, `2.4.0`. No beta UI surface is used.
 
 ### Chosen beta API: `Player.chatNamePrefix`, not `chatSend`
 
@@ -89,7 +91,7 @@ Nothing outside `display.js` imports or references a beta API. Requirements 1–
 
 ### Operational consequence
 
-The world must have the **Beta APIs** experimental toggle enabled. This is stated in the README and is the price of requirements 8 and 9. It is not required for the add-on to load — only for chat formatting to appear.
+The world must have the **Beta APIs** experimental toggle enabled. This is stated in the README and is the price of requirements 8 and 9. Because the behavior pack's manifest names the beta module version, the toggle is expected to be needed for the pack's scripts to load at all, not only for chat formatting to appear (recorded in `NEXT_UPDATE.md` as unverified).
 
 ---
 
@@ -746,8 +748,8 @@ Type safety is kept by writing `// @ts-check` JSDoc-annotated JS and running `np
       "uuid": "321c6ad0-6237-4807-8303-6ffbafbcb0ee", "version": [1, 0, 0] }
   ],
   "dependencies": [
-    { "module_name": "@minecraft/server",    "version": "2.10.0-beta" },
-    { "module_name": "@minecraft/server-ui", "version": "2.1.0" }
+    { "module_name": "@minecraft/server",    "version": "2.13.0-beta" },
+    { "module_name": "@minecraft/server-ui", "version": "2.4.0" }
   ]
 }
 ```
@@ -780,7 +782,8 @@ The third generated UUID `37b15a1a-f323-4c80-a464-5bcb65fc77cb` is held in reser
 
 ## 11. Known limitations, stated up front
 
-- **Chat formatting requires the Beta APIs experimental toggle.** There is no way around it; stable has no chat surface at all. Everything else works without it.
+- **Chat formatting requires the Beta APIs experimental toggle.** There is no way around it; stable has no chat surface at all. Since the manifest names the beta module, the toggle is expected to be required for the whole behavior pack.
+- **Each build targets one Minecraft release.** The beta module version changes with every game release, so a new game release needs a re-pinned build.
 - **Op changes are polled, not evented.** Bedrock raises no event when a player is opped or de-opped, so admin status is re-checked on a timer and can lag by up to one poll interval.
 
   **Answer: the interval is a setting** — `opPollMinutes`, admin-editable, **default 5 minutes**. Because `system.runInterval` cannot have its period changed after the fact, the poll is registered with `system.runInterval` and its run id kept; changing the setting calls `system.clearRun` on the old id and registers a new one, so a change takes effect immediately rather than at the next server start. Admins who want tighter tracking can lower it; the check itself is one enum comparison per online player, so the cost of a short interval is negligible either way.

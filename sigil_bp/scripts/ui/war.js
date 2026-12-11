@@ -4,7 +4,7 @@
  * and its adjustments, standings, history, and printing a record book.
  */
 
-import { action, showAction as show, modal } from '../forms.js';
+import { action, showAction as show, modal, showLive } from '../forms.js';
 import { C } from '../config.js';
 import { errorMsg, successMsg, msg, truncate } from '../format.js';
 import { TEXT } from '../text.js';
@@ -320,25 +320,34 @@ function notifyBothClans(war, text) {
 
 
 /**
- * Read-only standings for every active war in the world.
+ * Read-only standings for every active war in the world, kept current while
+ * the screen is open: a kill landed elsewhere shows up without reopening it.
  *
  * @param {Player} player
  */
 export function warStandings(player) {
   if (!warsOn(player)) return;
   run(player, async () => {
-    const active = wars.liveWars().filter((war) => war.state === 'active');
-    if (active.length === 0) {
+    if (activeWars().length === 0) {
       player.sendMessage(msg(TEXT.cmd.noActiveWars));
       return;
     }
 
-    const form = action()
-      .title(TEXT.menu.warStandings)
-      .body(`${C.gray}${active.map(warLine).join('\n')}`)
-      .button(TEXT.menu.close);
-    await show(form, player);
+    await showLive(player, TEXT.menu.warStandings, () => {
+      const active = activeWars();
+      return active.length === 0
+        ? TEXT.cmd.noActiveWars
+        : `${C.gray}${active.map(warLine).join('\n')}`;
+    });
   });
+}
+
+
+/**
+ * @returns {import('../wars.js').War[]}
+ */
+function activeWars() {
+  return wars.liveWars().filter((war) => war.state === 'active');
 }
 
 

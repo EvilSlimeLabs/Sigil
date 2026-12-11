@@ -1,13 +1,31 @@
 /**
  * A stand-in for `@minecraft/server-ui` that answers forms from a script.
  *
- * A test queues the answers it wants — a button index for an action form, a
- * map of values for a modal — and each `show()` takes the next one. That makes
- * the menu layer testable at all: which screens a given role can reach, which
- * buttons they are offered, and what a flow does with the answer.
+ * A test queues the answers it wants and each `show()` takes the next one.
+ * That makes the menu layer testable at all: which screens a given role can
+ * reach, which buttons they are offered, and what a flow does with the answer.
  *
  * An empty queue means "the player closed it", which is also how a test asserts
  * that a screen was never reached: the flow simply cancels.
+ *
+ * ── Answer shapes ──────────────────────────────────────────────────────────
+ *
+ * Action form: a button index, or text the button's label contains.
+ *
+ * Data-driven form (`CustomForm`):
+ *
+ *   - a plain object — fill the inputs in the order they were added, one value
+ *     per key in the object's order, then press the first visible button. That
+ *     is how an input form built by `forms.modal()` is saved, since its submit
+ *     button is the only button it adds.
+ *   - an array — steps taken in order while the form stays open: an object
+ *     fills inputs as above without pressing anything, a number or string
+ *     presses a visible button. If the steps end with the form still open, the
+ *     player closes it.
+ *
+ * Writing to an input that is hidden at the time throws: a player cannot reach
+ * a control that is not drawn, so a test that needs to is testing the wrong
+ * thing.
  */
 
 export const FormCancelationReason = {
@@ -15,34 +33,42 @@ export const FormCancelationReason = {
   UserClosed: 'UserClosed',
 };
 
+export const DataDrivenScreenClosedReason = {
+  ClientClosed: 'ClientClosed',
+  ServerClosed: 'ServerClosed',
+  UserBusy: 'UserBusy',
+};
+
+export const TextFilteringError = {
+  DisabledByPlayer: 'DisabledByPlayer',
+  TextProcessorServiceUnreachable: 'TextProcessorServiceUnreachable',
+  Unknown: 'Unknown',
+};
+
 /** Queued answers, oldest first. */
 const answers = [];
-
-/**
- * Which convention this mock follows for non-input elements.
- *
- * The real engine is ambiguous about whether a label, header or divider takes
- * a slot in `formValues`, so the mock can be switched to either and the
- * resolver must cope with both. `mismatched` is neither: it drops a value so
- * the count matches no convention at all, which is how the resolver's warning
- * branch — the one that means the runtime changed under us — is reachable from
- * a test.
- */
-let slotMode = "all-slots";
-
-/** @param {"all-slots" | "inputs-only" | "mismatched"} mode */
-export function __setSlotMode(mode) {
-  slotMode = mode;
-}
 
 /** Every form shown since the last reset, for assertions. */
 const shown = [];
 
 /**
- * Queues one answer. For an action form pass a button index or its label text;
- * for a modal pass an object keyed the way the form was built.
+ * What the text filter does with a string. Identity by default; a test can
+ * install one that masks a word to exercise the refusal path, or one that
+ * returns a list of reasons to exercise the fail-open path.
  *
- * @param {number | string | Record<string, unknown>} answer
+ * @type {(text: string) => string | string[]}
+ */
+let filter = (text) => text;
+
+/** @param {(text: string) => string | string[]} fn */
+export function __setFilter(fn) {
+  filter = fn;
+}
+
+/**
+ * Queues one answer.
+ *
+ * @param {unknown} answer
  */
 export function __answer(answer) {
   answers.push(answer);
@@ -66,12 +92,61 @@ export function __lastShown() {
 export function __resetForms() {
   answers.length = 0;
   shown.length = 0;
+  filter = (text) => text;
 }
 
 /** Strips formatting codes so assertions read as plain text. */
 function plain(text) {
   return String(text).replace(/§./g, '');
 }
+
+// ── Observables ───────────────────────────────────────────────────────────
+
+class Observable {
+  constructor(data, options) {
+    this._data = data;
+    this._listeners = [];
+    this.clientWritable = options?.clientWritable === true;
+  }
+  getData() {
+    return this._data;
+  }
+  setData(data) {
+    if (data === this._data) return;
+    this._data = data;
+    for (const listener of [...this._listeners]) listener(data);
+  }
+  subscribe(callback) {
+    this._listeners.push(callback);
+    return callback;
+  }
+  unsubscribe(callback) {
+    const index = this._listeners.indexOf(callback);
+    if (index < 0) return false;
+    this._listeners.splice(index, 1);
+    return true;
+  }
+}
+
+export class ObservableBoolean extends Observable {}
+export class ObservableNumber extends Observable {}
+export class ObservableString extends Observable {
+  async getFilteredText() {
+    return filter(this._data);
+  }
+}
+
+/** A plain value or an observable's current value. */
+function current(value) {
+  return value instanceof Observable ? value.getData() : value;
+}
+
+/** Whether an element with this `visible` option is drawn right now. */
+function isVisible(visible) {
+  return visible === undefined ? true : Boolean(current(visible));
+}
+
+// ── Action form ───────────────────────────────────────────────────────────
 
 export class ActionFormData {
   constructor() {
@@ -134,108 +209,162 @@ export class ActionFormData {
   }
 }
 
-export class ModalFormData {
-  constructor() {
-    this._title = '';
-    // One slot per element, mirroring the real form: `null` for non-inputs.
-    this._slots = [];
+// ── Data-driven form ──────────────────────────────────────────────────────
+
+export class CustomForm {
+  constructor(player, title) {
+    this._player = player;
+    this._title = title;
+    /** Text, inputs and buttons in the order they were added. */
+    this._elements = [];
+    this._showing = false;
+    this._closedByServer = false;
   }
-  title(text) {
-    this._title = String(text);
+
+  header(text, options) {
+    this._elements.push({ kind: 'text', text, visible: options?.visible });
     return this;
   }
-  header() {
-    this._slots.push(null);
-    return this;
-  }
-  label() {
-    this._slots.push(null);
+  label(text, options) {
+    this._elements.push({ kind: 'text', text, visible: options?.visible });
     return this;
   }
   divider() {
-    this._slots.push(null);
     return this;
   }
-  toggle(label, options) {
-    this._slots.push({ kind: 'toggle', label: plain(label), value: options?.defaultValue ?? false });
+  spacer() {
     return this;
   }
-  slider(label, min, max, options) {
-    this._slots.push({ kind: 'slider', label: plain(label), value: options?.defaultValue ?? min });
+  image() {
     return this;
   }
-  dropdown(label, items, options) {
-    this._slots.push({
-      kind: 'dropdown',
-      label: plain(label),
-      items: items.map(plain),
-      value: options?.defaultValueIndex ?? 0,
+  toggle(label, value, options) {
+    this._elements.push({ kind: 'input', type: 'toggle', label, value, visible: options?.visible });
+    return this;
+  }
+  slider(label, value, min, max, options) {
+    this._elements.push({ kind: 'input', type: 'slider', label, value, visible: options?.visible });
+    return this;
+  }
+  dropdown(label, value, items, options) {
+    this._elements.push({
+      kind: 'input',
+      type: 'dropdown',
+      label,
+      value,
+      items: items.map((item) => plain(item.label)),
+      visible: options?.visible,
     });
     return this;
   }
-  textField(label, placeholder, options) {
-    this._slots.push({
-      kind: 'textField',
-      label: plain(label),
-      value: options?.defaultValue ?? '',
-    });
+  textField(label, value, options) {
+    this._elements.push({ kind: 'input', type: 'textField', label, value, visible: options?.visible });
     return this;
   }
-  submitButton() {
+  button(label, onClick, options) {
+    this._elements.push({ kind: 'button', label, onClick, visible: options?.visible });
     return this;
+  }
+  multiButtonRow(buttons, options) {
+    for (const button of buttons) {
+      this._elements.push({
+        kind: 'button',
+        label: button.label,
+        onClick: button.onClick,
+        visible: button.options?.visible,
+        rowVisible: options?.visible,
+      });
+    }
+    return this;
+  }
+  closeButton() {
+    return this;
+  }
+  isShowing() {
+    return this._showing;
+  }
+  close() {
+    if (!this._showing) throw new Error('FormVisibilityError: the form is not showing');
+    this._showing = false;
+    this._closedByServer = true;
+  }
+
+  _visibleButtons() {
+    return this._elements.filter(
+      (e) => e.kind === 'button' && isVisible(e.visible) && isVisible(e.rowVisible),
+    );
+  }
+
+  _snapshot(entry) {
+    entry.title = plain(current(this._title));
+    entry.body = this._elements
+      .filter((e) => e.kind === 'text' && isVisible(e.visible))
+      .map((e) => plain(current(e.text)))
+      .filter((text) => text !== '')
+      .join('\n');
+    entry.buttons = this._visibleButtons().map((e) => plain(current(e.label)));
+    entry.inputs = this._elements
+      .filter((e) => e.kind === 'input' && isVisible(e.visible))
+      .map((e) => ({ kind: e.type, label: plain(current(e.label)), items: e.items }));
+  }
+
+  _fill(values) {
+    const inputs = this._elements.filter((e) => e.kind === 'input');
+    Object.keys(values).forEach((key, index) => {
+      const input = inputs[index];
+      if (!input) throw new Error(`"${plain(current(this._title))}" has no input #${index} for ${key}`);
+      if (!input.value.clientWritable) {
+        throw new Error(`input "${plain(current(input.label))}" is not client-writable`);
+      }
+      const value = values[key];
+      if (!isVisible(input.visible) && value !== input.value.getData()) {
+        throw new Error(`input "${plain(current(input.label))}" is hidden and cannot be set`);
+      }
+      input.value.setData(value);
+    });
+  }
+
+  _press(answer, entry) {
+    const buttons = this._visibleButtons();
+    const labels = buttons.map((e) => plain(current(e.label)));
+    const index =
+      typeof answer === 'string' ? labels.findIndex((b) => b.includes(answer)) : Number(answer);
+    if (index < 0 || index >= buttons.length) {
+      throw new Error(
+        `no button matching ${JSON.stringify(answer)} on "${entry.title}"; ` +
+          `had: ${labels.map((b) => b.split('\n')[0]).join(' | ')}`,
+      );
+    }
+    buttons[index].onClick();
   }
 
   async show() {
-    const inputs = this._slots.filter((slot) => slot !== null);
-    shown.push({
-      kind: 'modal',
-      title: plain(this._title),
-      inputs: inputs.map((slot) => ({ kind: slot.kind, label: slot.label })),
-    });
+    this._showing = true;
+    this._closedByServer = false;
+    const entry = { kind: 'custom' };
+    this._snapshot(entry);
+    shown.push(entry);
 
-    if (answers.length === 0) {
-      return { canceled: true, cancelationReason: FormCancelationReason.UserClosed };
+    if (answers.length > 0) {
+      const answer = answers.shift();
+      const steps = Array.isArray(answer)
+        ? answer
+        : typeof answer === 'object' && answer !== null
+          ? [answer, 0]
+          : [answer];
+
+      for (const step of steps) {
+        if (!this._showing) break;
+        if (typeof step === 'object' && step !== null) this._fill(step);
+        else this._press(step, entry);
+        this._snapshot(entry);
+      }
     }
 
-    const answer = answers.shift();
-    if (typeof answer !== 'object' || answer === null) {
-      throw new Error(`modal "${plain(this._title)}" needs an object answer, got ${answer}`);
-    }
-
-    // Answers arrive keyed the way the production form was built, and the
-    // builder maps them back positionally — so the test supplies them in the
-    // order the inputs were added, by the same keys.
-    const keys = Object.keys(answer);
-    const values = inputs.map((slot, index) => {
-      const key = keys[index];
-      return key === undefined ? slot.value : answer[key];
-    });
-
-    const formValues =
-      slotMode === "all-slots"
-        ? this._slots.map((slot) => (slot === null ? undefined : values[inputs.indexOf(slot)]))
-        : slotMode === "mismatched"
-          ? values.slice(0, -1)
-          : values;
-
-    return { canceled: false, formValues };
-  }
-}
-
-export class MessageFormData {
-  title() {
-    return this;
-  }
-  body() {
-    return this;
-  }
-  button1() {
-    return this;
-  }
-  button2() {
-    return this;
-  }
-  async show() {
-    return { canceled: true, cancelationReason: FormCancelationReason.UserClosed };
+    const byServer = this._closedByServer;
+    this._showing = false;
+    return byServer
+      ? DataDrivenScreenClosedReason.ServerClosed
+      : DataDrivenScreenClosedReason.ClientClosed;
   }
 }

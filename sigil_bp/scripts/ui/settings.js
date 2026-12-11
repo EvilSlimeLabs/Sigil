@@ -22,6 +22,7 @@ import {
   SHOW_AS_OPTIONS,
   VISIBILITY_OPTIONS,
   bracketAnswers,
+  bracketsChosen,
   colorAt,
   colorIndex,
   colorOptions,
@@ -56,6 +57,13 @@ export function settingsMenu(player) {
     const current = settings.get();
     const notes = current.notifications;
 
+    // Controls that only mean something while their master switch is on are
+    // hidden while it is off. Their values are still saved as they stand.
+    /** @type {import('../forms.js').ShownWhen} */
+    const warsOn = (answers) => answers.bool('warsEnabled');
+    /** @type {import('../forms.js').ShownWhen} */
+    const notifying = (answers) => answers.bool('notifyEnabled');
+
     const response = await modal(TEXT.menu.sigilSettings)
       .header(TEXT.menu.clanCreation)
       .toggle('requireApproval', TEXT.menu.settingRequireApproval, {
@@ -84,10 +92,12 @@ export function settingsMenu(player) {
       .label(TEXT.menu.warsDisabledHint)
       .toggle('warNeedsAcceptance', TEXT.menu.declarationsMustBeAccepted, {
         defaultValue: current.warRequiresAcceptance,
+        shownWhen: warsOn,
       })
       .slider('maxWars', TEXT.menu.maxActiveWarsPerClan, 0, 20, {
         defaultValue: Math.max(0, Math.round(current.maxActiveWarsPerClan)),
         valueStep: 1,
+        shownWhen: warsOn,
       })
       .divider()
       .header(TEXT.menu.alliances)
@@ -97,6 +107,7 @@ export function settingsMenu(player) {
       .label(TEXT.menu.alliancesDisabledHint)
       .toggle('outpostsMayAlly', TEXT.menu.settingOutpostsMayAlly, {
         defaultValue: current.outpostsMayAlly === true,
+        shownWhen: (answers) => answers.bool('alliancesEnabled'),
       })
       .divider()
       .header(TEXT.menu.items)
@@ -111,15 +122,16 @@ export function settingsMenu(player) {
       .divider()
       .header(TEXT.menu.chatNotifications)
       .toggle('notifyEnabled', TEXT.menu.enableNotifications, { defaultValue: notes.enabled })
-      .toggle('notifyCreated', TEXT.menu.clanCreated, { defaultValue: notes.clanCreated })
-      .toggle('notifyJoined', TEXT.menu.memberJoined, { defaultValue: notes.memberJoined })
-      .toggle('notifyLeft', TEXT.menu.memberLeft, { defaultValue: notes.memberLeft })
-      .toggle('notifyDisbanded', TEXT.menu.clanDisbanded, { defaultValue: notes.clanDisbanded })
-      .toggle('notifyPromoted', TEXT.menu.outpostPromoted, { defaultValue: notes.clanPromoted })
-      .toggle('notifyWarDeclared', TEXT.menu.warDeclared, { defaultValue: notes.warDeclared })
-      .toggle('notifyWarEnded', TEXT.menu.warEnded, { defaultValue: notes.warEnded })
+      .toggle('notifyCreated', TEXT.menu.clanCreated, { defaultValue: notes.clanCreated, shownWhen: notifying })
+      .toggle('notifyJoined', TEXT.menu.memberJoined, { defaultValue: notes.memberJoined, shownWhen: notifying })
+      .toggle('notifyLeft', TEXT.menu.memberLeft, { defaultValue: notes.memberLeft, shownWhen: notifying })
+      .toggle('notifyDisbanded', TEXT.menu.clanDisbanded, { defaultValue: notes.clanDisbanded, shownWhen: notifying })
+      .toggle('notifyPromoted', TEXT.menu.outpostPromoted, { defaultValue: notes.clanPromoted, shownWhen: notifying })
+      .toggle('notifyWarDeclared', TEXT.menu.warDeclared, { defaultValue: notes.warDeclared, shownWhen: notifying })
+      .toggle('notifyWarEnded', TEXT.menu.warEnded, { defaultValue: notes.warEnded, shownWhen: notifying })
       .toggle('notifyAlliance', TEXT.menu.allianceChanged, {
         defaultValue: notes.allianceChanged,
+        shownWhen: notifying,
       })
       .divider()
       .header(TEXT.menu.adminStatus)
@@ -231,11 +243,14 @@ export function displaySettingsMenu(player, back) {
 function nametagSettingsForm(player) {
   run(player, async () => {
     const { nametag } = settings.get().display;
+    /** @type {import('../forms.js').ShownWhen} */
+    const showingRole = (answers) => answers.bool('showRole');
 
     const response = await modal(TEXT.menu.nametagDisplay)
       .toggle('showRole', TEXT.menu.showTheClanRole, { defaultValue: nametag.showClanRole })
       .dropdown('position', TEXT.menu.rolePosition, [TEXT.menu.beforeTheClan, TEXT.menu.afterTheClan], {
         defaultValueIndex: nametag.rolePosition === 'after' ? 1 : 0,
+        shownWhen: showingRole,
       })
       .dropdown(
         'clanBrackets',
@@ -245,15 +260,17 @@ function nametagSettingsForm(player) {
       )
       .dropdown('clanBracketColor', TEXT.menu.clanBracketColour, colorOptions(), {
         defaultValueIndex: colorIndex(nametag.clanBracketColor),
+        shownWhen: (answers) => bracketsChosen(answers, 'clanBrackets'),
       })
       .dropdown(
         'roleBrackets',
         TEXT.menu.roleBrackets,
         BRACKET_STYLES.map((style) => style.label),
-        { defaultValueIndex: bracketIndex(nametag.roleBrackets) },
+        { defaultValueIndex: bracketIndex(nametag.roleBrackets), shownWhen: showingRole },
       )
       .dropdown('roleBracketColor', TEXT.menu.roleBracketColour, colorOptions(), {
         defaultValueIndex: colorIndex(nametag.roleBracketColor),
+        shownWhen: (answers) => showingRole(answers) && bracketsChosen(answers, 'roleBrackets'),
       })
       .divider()
       .label(TEXT.menu.lowerNumbersAreDrawnFirst)
@@ -314,6 +331,7 @@ function chatSettingsForm(player) {
       )
       .dropdown('clanBracketColor', TEXT.menu.chatClanBracketColour, colorOptions(), {
         defaultValueIndex: colorIndex(chat.clanBracketColor),
+        shownWhen: (answers) => bracketsChosen(answers, 'clanBrackets'),
       })
       .divider()
       .label(TEXT.menu.lowerNumbersAreDrawnFirst2)

@@ -12,6 +12,8 @@ There are two packs. The behavior pack holds the logic; the resource pack holds 
 2. Enable **Sigil** in the world's Behavior Packs and **Sigil Resources** in its Resource Packs. Both packs put their version at the front of the description, so the pack list tells you which one is installed.
 3. Turn on the **Beta APIs** experiment in world settings.
 
+Each Sigil build targets one Minecraft release — this one needs **Minecraft 26.70**. The reason is below.
+
 ## Building a release
 
 ```bash
@@ -24,9 +26,11 @@ The bundler checks the seams between the two packs before it writes anything —
 
 ### Why Beta APIs is needed
 
-Only for chat. The current stable `@minecraft/server` (2.9.0) has **no chat API at all** — no way to read, cancel or format a chat message. Putting a clan tag before a player's name in chat is impossible without a beta API, so the pack uses the smallest one that does it: `Player.chatNamePrefix`.
+For chat. Stable `@minecraft/server` (2.12.0 as of Minecraft 26.70) has **no chat API at all** — no way to read, cancel or format a chat message. Putting a clan tag before a player's name in chat is impossible without a beta API, so the pack uses the smallest one that does it: `Player.chatNamePrefix`.
 
-Everything else — clans, wars, invites, roles, approvals, settings, nametags and the whole menu — is stable API and works with the experiment off. If the pack cannot find a chat API it says so in the content log and leaves chat unformatted.
+Everything else — clans, wars, invites, roles, approvals, settings, nametags and the whole menu — is written against stable API. But the behavior pack's manifest asks for the beta script module, so the experiment has to be on for the pack's scripts to load at all.
+
+A beta script module only exists in the Minecraft release it shipped with; the next release replaces it. That is why each build is tied to one Minecraft version, and why a new Minecraft release needs a new Sigil build.
 
 ---
 

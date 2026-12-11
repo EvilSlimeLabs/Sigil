@@ -252,6 +252,12 @@ check('an admin may adjust kills', buttonsOf(detail).some((b) => b.includes('Adj
 check('an admin is offered no surrender', !buttonsOf(detail).some((b) => b.includes('Surrender')));
 check('an admin is offered no peace', !buttonsOf(detail).some((b) => b.includes('Peace')));
 
+// The standings screen is a live one: it draws the active wars and offers no
+// choices, only a way out.
+const standings = screen(await open(() => ui.warStandings(member)), 'War Standings');
+check('the standings list the active war', standings?.body.includes('Wolves') && standings.body.includes('Ravens'));
+checkEqual('and offer no buttons of their own', (standings?.buttons ?? []).length, 0);
+
 // A belligerent Leader gets the opposite set, reached from the war screen the
 // War Map block opens.
 const leaderWar = await open(() => {
@@ -262,9 +268,7 @@ const leaderDetail = screen(leaderWar, '1st War');
 check('a leader may surrender', buttonsOf(leaderDetail).some((b) => b.includes('Surrender')));
 check('a leader may offer peace', buttonsOf(leaderDetail).some((b) => b.includes('Peace')));
 
-// ── A modal round-trips its values by key ─────────────────────────────────
-// The mock gives non-inputs a slot, the stricter of the two
-// possible engine behaviours, so this proves the resolver handles it.
+// ── A settings form round-trips its values by key ─────────────────────────
 settings.update({ requireClanApproval: true });
 await open(() => {
   ui2.__answer({
@@ -304,44 +308,17 @@ checkEqual('and the full-clan member cap', saved.maxClanMembers, 60);
 check('the Ledger toggle landed', saved.ledgerEnabled === false);
 check('and the War Map toggle', saved.warMapEnabled === false);
 
-// The same form under the other convention: non-inputs contribute nothing.
-// The resolver works this out from the response length, so both must land.
-ui2.__setSlotMode("inputs-only");
-settings.update({ requireClanApproval: true, outpostPromotionMembers: 5, opPollSeconds: 20 });
+// Turning a master switch off hides what depends on it, while the form is
+// still open.
 await open(() => {
-  ui2.__answer({
-    requireApproval: false,
-    promotionMembers: 9,
-    maxOutpost: 20,
-    maxClan: 80,
-    warsEnabled: true,
-    warNeedsAcceptance: true,
-    maxWars: 4,
-    alliancesEnabled: true,
-    outpostsMayAlly: false,
-    ledgerEnabled: true,
-    warMapEnabled: true,
-    notifyEnabled: true,
-    notifyCreated: true,
-    notifyJoined: true,
-    notifyLeft: true,
-    notifyDisbanded: true,
-    notifyPromoted: true,
-    notifyWarDeclared: true,
-    notifyWarEnded: true,
-    notifyAlliance: true,
-    pollSeconds: 90,
-  });
+  ui2.__answer([{ requireApproval: false, promotionMembers: 7, maxOutpost: 12, maxClan: 60, warsEnabled: false }]);
   ui.settingsMenu(admin);
 });
-
-const other = settings.get();
-check("the first toggle still lands when non-inputs take no slot", other.requireClanApproval === false);
-checkEqual("and a mid-form slider", other.outpostPromotionMembers, 9);
-checkEqual("and the final slider", other.opPollSeconds, 90);
-checkEqual("and the war cap", other.maxActiveWarsPerClan, 4);
-check("and both item toggles back on", other.ledgerEnabled === true && other.warMapEnabled === true);
-ui2.__setSlotMode("all-slots");
+const warsOff = screen(ui2.__shown(), 'Settings');
+const shownLabels = (warsOff?.inputs ?? []).map((i) => i.label);
+check('the war cap hides when wars are switched off', !shownLabels.some((l) => l.includes('active wars')));
+check('and the war switch itself stays', shownLabels.some((l) => l.includes('war system')));
+check('closing without saving keeps the saved values', settings.get().warsEnabled !== false);
 
 // Non-admins cannot open it at all.
 const modSettings = await open(() => ui.settingsMenu(mod));
@@ -406,22 +383,20 @@ const legionPromotion = requests.filePromotion(
 requests.approve(legionPromotion.value.id);
 for (const person of crowd.slice(3)) clans.addMember(bigClan.id, person.id, person.name);
 
-/** The list form itself, past the search step a long list opens with. */
+/** The list form itself. */
 function listScreen(shownForms, titleFragment) {
-  return shownForms.find((f) => f.kind === 'action' && f.title.includes(titleFragment));
+  return shownForms.find((f) => f.kind === 'custom' && f.title.includes(titleFragment));
 }
 
-// Past the threshold the picker asks for a search term first; an empty one
-// means "show me everything", and then it pages.
+// Past the threshold the list carries a search field on the same screen, and
+// pages in place.
 const paged = await open(() => {
-  ui2.__answers('Members', { query: '' });
+  ui2.__answers('Members', []);
   ui.myClanMenu(crowd[0]);
 });
 
-const search = paged.find((f) => f.kind === 'modal');
-check('a long list asks for a search term first', search !== undefined);
-
 const roster1 = listScreen(paged, 'Members');
+check('a long list offers a search field', (roster1?.inputs ?? []).some((i) => i.kind === 'textField'));
 check('the list itself is shown', roster1 !== undefined);
 // Forty rows, then Next page, then Back: this screen was opened from the
 // clan menu, so it has somewhere to go back to.
@@ -443,27 +418,46 @@ checkEqual(
 
 // Paging forward reaches the rest, and offers the way back.
 const paged2 = await open(() => {
-  ui2.__answers('Members', { query: '' }, 'Next page');
+  ui2.__answers('Members', ['Next page']);
   ui.myClanMenu(crowd[0]);
 });
-const listPages = paged2.filter((f) => f.kind === 'action' && f.title.includes('Members'));
+const listPages = paged2.filter((f) => f.kind === 'custom' && f.title.includes('Members'));
+check('paging happens on the same screen', listPages.length === 1);
 const secondPage = listPages[listPages.length - 1];
 check('the second page offers a way back', buttonsOf(secondPage).some((b) => b.includes('Previous')));
 check('and the page number advanced', secondPage.body.includes('Page 2 of'));
 
-// A search narrows the list instead of paging it.
+// A search narrows the list instead of paging it, as the player types.
 const searched = await open(() => {
-  ui2.__answers('Members', { query: 'Recruit9' });
+  ui2.__answers('Members', [{ query: 'Recruit9' }]);
   ui.myClanMenu(crowd[0]);
 });
 const narrowed = listScreen(searched, 'Members');
 check('searching narrows the list', buttonsOf(narrowed).length < 41);
+check('and still lists something', buttonsOf(narrowed).some((b) => b.includes('Recruit9')));
 check(
   'and every row matches',
   buttonsOf(narrowed)
     .filter((b) => !navigation(b))
     .every((b) => b.includes('Recruit9')),
 );
+
+check('and the page count disappears with a single page', !narrowed.body.includes('Page 1 of'));
+
+// Choosing from a filtered list returns the row that was drawn there. The
+// clan is capped, so the highest-numbered recruits never joined it.
+const chosen = await open(() => {
+  ui2.__answers('Members', [{ query: 'Recruit5' }, 'Recruit59']);
+  ui.myClanMenu(crowd[0]);
+});
+check('a row chosen after searching opens that member', chosen.some((f) => f.title.includes('Recruit59')));
+
+// A search with no match says so on the list itself.
+const nothing = await open(() => {
+  ui2.__answers('Members', [{ query: 'Nobody' }]);
+  ui.myClanMenu(crowd[0]);
+});
+check('a search with no match says so', listScreen(nothing, 'Members').body.includes('Nothing matches'));
 
 clans.disband(bigClan.id);
 mock.__setPlayers(roster);

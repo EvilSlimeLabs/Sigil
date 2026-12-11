@@ -9,7 +9,7 @@
  * this one imports none of them.
  */
 
-import { action, showAction as show, modal } from '../forms.js';
+import { action, pick, showAction as show } from '../forms.js';
 import { C, ROLE_COLOR_CHOICES, SYMBOL_CHOICES } from '../config.js';
 import { BRACKET_STYLES, bracketIndex } from '../brackets.js';
 import { errorMsg, truncate } from '../format.js';
@@ -59,21 +59,10 @@ export async function confirm(player, title, body, confirmLabel) {
 }
 
 
-/** Above this many candidates, a picker asks for a search term first. */
-const PICKER_SEARCH_THRESHOLD = 40;
-
-
-/** Items shown on one page of a list. */
-const PICKER_PAGE_SIZE = 40;
-
-
 /**
- * Chooses one item from a list, asking for a search term when the list is long
- * and paging when it is longer still.
- *
- * A form of four hundred buttons is not a menu, so past a threshold the screen
- * asks for a search term first, and past a screenful of matches it pages. Every
- * list screen goes through here, so they all behave the same way at any size.
+ * Chooses one item from a list: one screen that filters as the player types
+ * and pages in place, so it behaves the same way at any size. Every list screen
+ * goes through here.
  *
  * @template T
  * @param {Player} player
@@ -88,74 +77,9 @@ const PICKER_PAGE_SIZE = 40;
  * @returns {Promise<T | undefined>}
  */
 export async function pickFrom(player, { title, body, items, describe, match, back }) {
-  let list = items;
-
-  if (match && list.length > PICKER_SEARCH_THRESHOLD) {
-    const search = await modal(title)
-      .label(TEXT.menu.pickerSearchHint(list.length))
-      .textField('query', TEXT.menu.pickerSearchLabel, TEXT.menu.pickerSearchPlaceholder)
-      .submitButton(TEXT.menu.pickerSearchSubmit)
-      .show(player);
-
-    if (search.canceled) {
-      back?.();
-      return undefined;
-    }
-    const query = search.str('query').trim().toLowerCase();
-    if (query !== '') {
-      list = list.filter((item) => match(item).toLowerCase().includes(query));
-      if (list.length === 0) {
-        player.sendMessage(errorMsg(TEXT.menu.pickerNoMatch(query)));
-        back?.();
-        return undefined;
-      }
-    }
-  }
-
-  let page = 0;
-  for (;;) {
-    const pages = Math.max(1, Math.ceil(list.length / PICKER_PAGE_SIZE));
-    page = Math.min(page, pages - 1);
-    const slice = list.slice(page * PICKER_PAGE_SIZE, (page + 1) * PICKER_PAGE_SIZE);
-
-    const form = action()
-      .title(title)
-      .body(pages > 1 ? TEXT.menu.pickerPageOf(body, page + 1, pages, list.length) : body);
-    for (const item of slice) form.button(describe(item));
-
-    // Paging and navigation buttons come last, so an item's index never shifts
-    // under someone part-way through reading the page.
-    const hasPrevious = pages > 1 && page > 0;
-    const hasNext = pages > 1 && page < pages - 1;
-    if (hasPrevious) form.button(TEXT.menu.pickerPrevious);
-    if (hasNext) form.button(TEXT.menu.pickerNext);
-    if (back) form.button(TEXT.menu.back);
-
-    const response = await show(form, player);
-    if (response.canceled || response.selection === undefined) {
-      back?.();
-      return undefined;
-    }
-
-    if (response.selection < slice.length) return slice[response.selection];
-
-    let offset = response.selection - slice.length;
-    if (hasPrevious) {
-      if (offset === 0) {
-        page -= 1;
-        continue;
-      }
-      offset -= 1;
-    }
-    if (hasNext && offset === 0) {
-      page += 1;
-      continue;
-    }
-
-    // Only the Back button is left.
-    back?.();
-    return undefined;
-  }
+  const chosen = await pick(player, { title, body, items, describe, match, hasBack: back !== undefined });
+  if (chosen === undefined) back?.();
+  return chosen;
 }
 
 
@@ -351,7 +275,8 @@ export function symbolAt(choices, value) {
  *
  * Three forms want exactly this pair — staff roles, the Admin title and the
  * Peaceful marker — and they have to agree on the keys they read back, so the
- * pair is built in one place rather than copied three times.
+ * pair is built in one place rather than copied three times. The colour is only
+ * drawn while a bracket style other than None is chosen.
  *
  * @template {{ dropdown: (key: string, label: string, items: string[], options?: any) => T }} T
  * @param {T} form
@@ -368,7 +293,22 @@ export function withBracketControls(form, current) {
     )
     .dropdown('bracketColor', TEXT.menu.titleBracketColour, colorOptions(), {
       defaultValueIndex: colorIndex(current.bracketColor ?? C.darkGray),
+      shownWhen: (/** @type {import('../forms.js').Answers} */ answers) =>
+        bracketsChosen(answers, 'brackets'),
     });
+}
+
+
+/**
+ * Whether a bracket-style dropdown currently holds a style that draws
+ * brackets, for hiding the colour control beside it while it does not.
+ *
+ * @param {import('../forms.js').Answers} answers
+ * @param {string} key the bracket-style dropdown's key
+ * @returns {boolean}
+ */
+export function bracketsChosen(answers, key) {
+  return (BRACKET_STYLES[answers.num(key)]?.id ?? 'off') !== 'off';
 }
 
 

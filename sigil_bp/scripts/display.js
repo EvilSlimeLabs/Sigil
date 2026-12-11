@@ -5,8 +5,8 @@
  *
  * ── This is the only file in the add-on that touches a beta API. ───────────
  *
- * `@minecraft/server` 2.9.0 (the current stable) contains no chat API at all —
- * no `chatSend` event, no chat name properties. Formatting chat is therefore
+ * Stable `@minecraft/server` (2.12.0 at Minecraft 26.70) contains no chat API
+ * at all — no `chatSend` event, no chat name properties. Formatting chat is therefore
  * impossible on stable, and the requirement cannot be met without beta.
  *
  * The beta surface used is the smallest one that does the job:

@@ -300,57 +300,69 @@ settings.update({ notifications: { enabled: true } });
 
 mock.world.sendMessage = originalSay;
 
-// ── forms.js: the resolver's fallback when neither convention fits ───────
+// ── forms.js: input forms round-trip by key ──────────────────────────────
 
 const viewer = new mock.Player('f10', 'Viewer');
 
-mockUi.__setSlotMode('all-slots');
 mockUi.__answer({ name: 'Typed', flag: true });
-const allSlots = await forms
+const roundTrip = await forms
   .modal('T')
   .label('a label')
   .textField('name', 'Name', '')
   .divider()
-  .toggle('flag', 'Flag', false)
+  .toggle('flag', 'Flag')
   .show(viewer);
-checkEqual('non-inputs taking a slot resolves by position', allSlots.str('name'), 'Typed');
-checkEqual('and the toggle beside it', allSlots.bool('flag'), true);
+check('a saved form is not cancelled', !roundTrip.canceled);
+checkEqual('a text field reads back by key', roundTrip.str('name'), 'Typed');
+checkEqual('and the toggle beside it', roundTrip.bool('flag'), true);
+checkEqual('an unknown key falls back', roundTrip.num('missing', 7), 7);
 
-mockUi.__setSlotMode('inputs-only');
-mockUi.__answer({ name: 'Typed', flag: true });
-const inputsOnly = await forms
+// Closing without pressing the submit button is a cancel.
+mockUi.__answer([{ name: 'Typed' }]);
+const closed = await forms.modal('T').textField('name', 'Name', '').show(viewer);
+check('closing without saving cancels', closed.canceled);
+checkEqual('and reads every value as its fallback', closed.str('name', 'none'), 'none');
+
+// A control can depend on another, and is hidden while its condition fails.
+mockUi.__resetForms();
+mockUi.__answer([{ master: false }]);
+await forms
+  .modal('Dependent')
+  .toggle('master', 'Master', { defaultValue: true })
+  .toggle('child', 'Child', { shownWhen: (a) => a.bool('master') })
+  .show(viewer);
+const dependent = mockUi.__lastShown();
+checkEqual('a dependent control hides when its switch goes off', dependent.inputs.length, 1);
+
+// A text field the platform filter would change refuses the form.
+mockUi.__resetForms();
+mockUi.__setFilter((text) => text.replace(/rude/g, '****'));
+viewer.messages.length = 0;
+mockUi.__answer({ name: 'rude clan' });
+const filtered = await forms.modal('T').textField('name', 'Name', '').show(viewer);
+check('filtered text refuses the form', filtered.canceled);
+check('and the player is told why', viewer.messages.some((m) => m.includes('text filter')));
+
+mockUi.__answer({ name: 'polite clan' });
+const clean = await forms.modal('T').textField('name', 'Name', '').show(viewer);
+checkEqual('unfiltered text is accepted', clean.str('name'), 'polite clan');
+
+mockUi.__answer({ query: 'rude' });
+const unfiltered = await forms
   .modal('T')
-  .label('a label')
-  .textField('name', 'Name', '')
-  .divider()
-  .toggle('flag', 'Flag', false)
+  .textField('query', 'Search', '', { filter: false })
   .show(viewer);
-checkEqual('inputs-only resolves the same way', inputsOnly.str('name'), 'Typed');
-checkEqual('and the toggle again', inputsOnly.bool('flag'), true);
+checkEqual('a field built without filtering is not filtered', unfiltered.str('query'), 'rude');
 
-const warned = [];
-const originalWarn = console.warn;
-console.warn = (text) => warned.push(String(text));
-
-mockUi.__setSlotMode('mismatched');
-mockUi.__answer({ name: 'Typed', flag: true });
-const mismatched = await forms
-  .modal('T')
-  .label('a label')
-  .textField('name', 'Name', '')
-  .divider()
-  .toggle('flag', 'Flag', false)
-  .show(viewer);
-
-console.warn = originalWarn;
-mockUi.__setSlotMode('all-slots');
-
-check(
-  'a count matching neither convention is reported',
-  warned.some((line) => line.includes('unexpected form response')),
-);
-checkEqual('and the inputs still map in order', mismatched.str('name'), 'Typed');
-checkEqual('with the unanswered one falling back', mismatched.bool('flag'), false);
+// A filter that cannot run lets the text through rather than refusing it.
+mockUi.__setFilter(() => [mockUi.TextFilteringError.TextProcessorServiceUnreachable]);
+const quietWarn = console.warn;
+console.warn = () => {};
+mockUi.__answer({ name: 'rude clan' });
+const offline = await forms.modal('T').textField('name', 'Name', '').show(viewer);
+console.warn = quietWarn;
+checkEqual('an unreachable filter accepts the text', offline.str('name'), 'rude clan');
+mockUi.__resetForms();
 
 // ── The two items can be switched off ─────────────────────────────────────
 // Both default on. With the Ledger off a joining player is neither issued one

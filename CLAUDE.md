@@ -24,8 +24,10 @@ clans, clan wars and chat identity. Two packs: `sigil_bp/` (behavior) and
 | `dist/` | Built `.mcaddon` and `.mcpack` files |
 | `NEXT_UPDATE.md` | Unverified assumptions and planned expansions |
 
-Runs on `@minecraft/server` 2.x (Scripting V2) with `@minecraft/server-ui`.
-`min_engine_version` is 1.26.40. Type safety is `// @ts-check` plus JSDoc,
+Runs on `@minecraft/server` 2.x (Scripting V2) with `@minecraft/server-ui`. The
+manifest pins the beta `@minecraft/server` of one game release (chat needs it),
+so each Minecraft release needs a re-pin and a matching `min_engine_version`.
+`min_engine_version` is 1.26.70. Type safety is `// @ts-check` plus JSDoc,
 checked against the real published `.d.ts` — there is no TypeScript source and
 no build step, so what ships is what runs.
 

@@ -37,9 +37,10 @@
  *
  * ── Support ────────────────────────────────────────────────────────────────
  *
- * The block ticks slowly and asks whether the surface it was mounted on is
- * still there, because Bedrock raises no neighbour-changed event for scripts.
- * Polling also catches a wall removed by a command, a piston or an explosion.
+ * `onNeighborChanged` fires when a block beside the map changes, and the map
+ * comes down at once if the change took away what was holding it up. Beside
+ * it, the block also ticks every five seconds and asks the same question, as a
+ * backstop for any removal path that raises no neighbour event.
  */
 
 import { system, world, Direction, ItemStack } from '@minecraft/server';
@@ -236,6 +237,9 @@ export function register(registry) {
       onPlayerInteract: (event) => {
         const player = event.player;
         if (player) openWarScreen(player);
+      },
+      onNeighborChanged: (event) => {
+        if (!isSupported(event.block)) collapse(event.block);
       },
       onTick: (event) => {
         if (!isSupported(event.block)) collapse(event.block);
